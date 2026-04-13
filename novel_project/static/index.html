@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>都市太子爷 - 叙事引擎 H5</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1a;
+            --panel-color: #2d2d2d;
+            --text-color: #e0e0e0;
+            --primary-color: #00ffcc;
+            --accent-color: #ff3366;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        body {
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* 状态栏 */
+        #status-bar {
+            background: var(--panel-color);
+            padding: 10px 15px;
+            display: flex;
+            justify-content: space-around;
+            border-bottom: 1px solid #444;
+            font-size: 0.9rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+            z-index: 100;
+        }
+        .stat-item { display: flex; flex-direction: column; align-items: center; }
+        .stat-value { color: var(--primary-color); font-weight: bold; margin-top: 4px; }
+
+        /* 剧情显示区 */
+        #story-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            scroll-behavior: smooth;
+        }
+        .story-block {
+            margin-bottom: 25px;
+            line-height: 1.6;
+            animation: fadeIn 0.5s ease;
+        }
+        .user-action-text {
+            color: var(--primary-color);
+            font-weight: bold;
+            margin-bottom: 8px;
+            font-style: italic;
+        }
+        .story-content { color: #ccc; }
+
+        /* 交互区 */
+        #action-panel {
+            background: var(--panel-color);
+            padding: 15px;
+            border-top: 1px solid #444;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+        button {
+            background: #3d3d3d;
+            border: 1px solid var(--primary-color);
+            color: var(--primary-color);
+            padding: 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: all 0.2s;
+        }
+        button:active { transform: scale(0.95); background: var(--primary-color); color: #000; }
+        
+        .custom-input-group {
+            display: flex;
+            gap: 8px;
+        }
+        input[type="text"] {
+            flex: 1;
+            background: #111;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 10px;
+            border-radius: 6px;
+            outline: none;
+        }
+
+        /* 初始弹窗 */
+        #init-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .init-card {
+            background: var(--panel-color);
+            padding: 25px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 400px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* 飘字特效 */
+        .delta-note {
+            position: fixed;
+            color: var(--accent-color);
+            font-weight: bold;
+            pointer-events: none;
+            animation: floatUp 1s forwards;
+        }
+        @keyframes floatUp { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-50px); opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div id="status-bar">
+        <div class="stat-item"><span>生命值</span><span id="hp-val" class="stat-value">--</span></div>
+        <div class="stat-item"><span>金钱</span><span id="money-val" class="stat-value">--</span></div>
+        <div class="stat-item"><span>名望</span><span id="rep-val" class="stat-value">--</span></div>
+        <div class="stat-item"><span>智力</span><span id="int-val" class="stat-value">--</span></div>
+    </div>
+
+    <div id="story-container">
+        <!-- 剧情将在这里动态生成 -->
+    </div>
+
+    <div id="action-panel">
+        <div id="options-container" class="options-grid"></div>
+        <div class="custom-input-group">
+            <input type="text" id="custom-action" placeholder="输入你的自定义决定...">
+            <button onclick="submitCustomAction()" style="flex: 0 0 80px;">发送</button>
+        </div>
+    </div>
+
+    <!-- 初始化弹窗 -->
+    <div id="init-overlay">
+        <div class="init-card">
+            <h2 style="color:var(--primary-color)">创建你的世界</h2>
+            <input type="text" id="init-name" placeholder="角色姓名" value="王朝">
+            <input type="text" id="init-theme" placeholder="世界题材" value="现代都市">
+            <textarea id="init-bg" placeholder="初始背景" style="height:80px; background:#111; color:#fff; padding:10px; border:1px solid #444;">川渝黑白两道太子爷，刚到魔都上大学。</textarea>
+            <button onclick="startGame()">开启旅程</button>
+        </div>
+    </div>
+
+    <script>
+        let currentWorldId = null;
+
+        async function apiPost(url, data) {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            return res.json();
+        }
+
+        async function startGame() {
+            const data = {
+                name: document.getElementById('init-name').value,
+                theme: document.getElementById('init-theme').value,
+                background: document.getElementById('init-bg').value
+            };
+            const res = await apiPost('/world/create', data);
+            currentWorldId = res.state.world_id;
+            document.getElementById('init-overlay').style.display = 'none';
+            updateUI(res);
+        }
+
+        async function takeAction(actionText) {
+            if (!currentWorldId) return;
+            const res = await apiPost('/world/action', {
+                world_id: currentWorldId,
+                action: actionText
+            });
+            updateUI(res, actionText);
+        }
+
+        function submitCustomAction() {
+            const input = document.getElementById('custom-action');
+            if (input.value.trim()) {
+                takeAction(input.value);
+                input.value = '';
+            }
+        }
+
+        function updateUI(res, lastAction = null) {
+            const { story, options, state, effects } = res;
+
+            // 1. 更新数值
+            document.getElementById('hp-val').innerText = state.character.attributes.HP;
+            document.getElementById('money-val').innerText = state.character.attributes.Money;
+            document.getElementById('rep-val').innerText = state.character.attributes.Reputation;
+            document.getElementById('int-val').innerText = state.character.attributes.Intelligence;
+
+            // 2. 飘字特效
+            if (effects && effects.attribute_changes) {
+                effects.attribute_changes.forEach(change => {
+                    showDelta(change.key, change.delta);
+                });
+            }
+
+            // 3. 追加剧情
+            const container = document.getElementById('story-container');
+            const block = document.createElement('div');
+            block.className = 'story-block';
+            if (lastAction) {
+                block.innerHTML = `<div class="user-action-text">> ${lastAction}</div>`;
+            }
+            block.innerHTML += `<div class="story-content">${story}</div>`;
+            container.appendChild(block);
+            container.scrollTop = container.scrollHeight;
+
+            // 4. 更新按钮
+            const optContainer = document.getElementById('options-container');
+            optContainer.innerHTML = '';
+            options.forEach(opt => {
+                if(opt !== "自定义决定...") {
+                    const btn = document.createElement('button');
+                    btn.innerText = opt;
+                    btn.onclick = () => takeAction(opt);
+                    optContainer.appendChild(btn);
+                }
+            });
+        }
+
+        function showDelta(key, delta) {
+            if (delta === 0) return;
+            const note = document.createElement('div');
+            note.className = 'delta-note';
+            note.innerText = (delta > 0 ? '+' : '') + delta + ' ' + key;
+            note.style.left = Math.random() * 60 + 20 + '%';
+            note.style.top = '20%';
+            document.body.appendChild(note);
+            setTimeout(() => note.remove(), 1000);
+        }
+    </script>
+</body>
+</html>

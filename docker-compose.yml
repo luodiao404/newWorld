@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  # MySQL 8.0 数据库服务
+  db:
+    image: mysql:8.0
+    container_name: novel_mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: novel_game
+      MYSQL_USER: user_app
+      MYSQL_PASSWORD: user_password
+    ports:
+      - "3307:3306" # 映射到宿主机的 3307，防止与本地 mysql 冲突
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  # 后端应用服务（包含 H5 静态资源）
+  app:
+    build:
+      context: ./novel_project
+    container_name: novel_app
+    restart: always
+    depends_on:
+      - db
+    environment:
+      - MYSQL_HOST=db
+      - MYSQL_USER=user_app
+      - MYSQL_PASSWORD=user_password
+      - MYSQL_DB=novel_game
+      - MYSQL_PORT=3306
+    ports:
+      - "8000:8000"
+    # 挂载 static 目录，修改 HTML 后无需重启容器即可生效
+    volumes:
+      - ./novel_project/static:/app/static
+
+volumes:
+  mysql_data:
